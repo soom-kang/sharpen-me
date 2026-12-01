@@ -20,6 +20,12 @@ Required: a change, design, or bounded artifact. Optional: contracts, baseline, 
 4. Group findings with the same demonstrated cause and corrective action, preserving affected contracts and impacts. Keep independently blocking defects distinct, including a defect found from only one perspective.
 5. Resolve material disagreements through source inspection or a bounded check. If unresolved, report the missing evidence and the check that would settle it. Do not repeatedly request reviews until they agree.
 
+## Targeted recheck
+
+When asked to recheck selected findings after a change, identify each requested finding by its ID or location, prior observed behavior, and acceptance criterion. Identify the updated revision, diff, or artifact and confirm the authorized scope. Inspect that version and use the procedure above only for the requested items and behavior directly affected by their fixes. Use permitted source and bounded checks to verify the criteria. Treat a claim that a fix shipped as a pointer to evidence.
+
+Report each requested finding as `resolved` when evidence satisfies the criterion, `unresolved` when evidence shows it still fails, or `insufficient` when the target, criterion, or evidence is missing or inconclusive. Cite the location or check and name any missing evidence. Flag supported in-scope regressions separately. Follow the caller's schema and severity definitions and stop after this bounded pass.
+
 ## Rules
 
 - Agreement does not establish correctness; neither vote nor average away a blocker.
@@ -40,7 +46,9 @@ When a remaining question belongs to another skill, end with one line naming it 
 - One relevant mode and no supported defect: report the bounded clean result without inventing a second perspective.
 - A deleted export has no local callers and unknown external consumers: report the reachability uncertainty rather than inventing a consumer or declaring removal safe.
 - A design contradicts its stated authorization contract: review the concrete violation here. A design assumes an unmeasured latency improvement: examine that premise with sharpen-challenge instead.
+- Recheck F1 on the supplied diff. A trace confirms that empty input now returns the required default, so F1 is `resolved`. If the same fix changes the required result for zero, flag that regression separately.
+- A summary says F1 was fixed, and the updated revision, diff, and artifact are all unavailable. Report `insufficient` and name the missing target.
 
 ## Completion check
 
-Each finding traces to an observable consequence with location and evidence, or is labeled a question; the reviewed scope and material limits are stated; and no edit was made without authorization.
+Each finding traces to an observable consequence with location and evidence, or is labeled a question. In a recheck, each requested item has a disposition with evidence or an explicit evidence gap. State the reviewed scope and material limits. Edit only with authorization.

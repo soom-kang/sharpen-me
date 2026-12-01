@@ -50,6 +50,14 @@ For a long artifact, group repeated instructions and report the actions and sign
 2. Trace observable behavior and potential defects against those contracts. Inspect related evidence only inside the declared boundary; report missing evidence instead of guessing or treating it as a proven defect.
 3. Report supported defects by impact, including location, required behavior, consequence, and evidence. Self-contained prose is not the correctness standard for code.
 
+## Targeted recheck
+
+When asked to independently recheck selected findings, establish isolation and use the neutral handoff above. Include each requested finding's ID or location, prior observed behavior or omission, and acceptance criterion. Identify the updated revision, diff, or artifact and authorized scope. Keep prior verdicts, claimed fixes, and author rationale out of the review context. If isolation is unavailable, report `not_run` and stop.
+
+Apply the chosen mode to the requested items and the direct impact of the fixes within the authorized scope. In comprehension mode, still read the revised artifact completely and judge the selected questions from that artifact alone. Use prior facts to locate the issue. In code mode, trace the fix against the permitted contracts and baseline.
+
+For each requested finding, report `resolved` when permitted evidence satisfies the criterion, `unresolved` when evidence shows it still fails, or `insufficient` when the target, criterion, or evidence is missing or inconclusive. Cite the location or check and name any missing evidence. Flag supported in-scope regressions separately. Preserve the caller's schema and severity conventions and the mode's verdict labels. Any overall verdict covers only the recheck scope.
+
 ## Output and stopping
 
 Honor the caller's schema. Otherwise report mode, isolation method, evidence actually read, findings, and material limits. Use `self_contained`, `gaps_present`, or `insufficient` for comprehension; use `gaps_present` only when an omission obstructs the stated reader's purpose, and use `self_contained` when only optional details are absent. Use `no_supported_defects`, `defects_found`, or `insufficient` for code. Either mode uses `not_run` when independence is unavailable.
@@ -62,7 +70,9 @@ When a remaining question belongs to another skill, end with one line naming it 
 
 - A host-isolated code reviewer reads a diff, contract, and caller directly without launching another child.
 - An author session with no isolation tool reports `not_run` instead of pretending to forget its rationale.
+- A host-isolated code reviewer traces F1 on the updated diff against its contract. The changed branch still returns an error for a supported empty input. Report F1 as `unresolved` with the branch as evidence and `defects_found` for the bounded review.
+- In an isolated comprehension recheck, the revised runbook still omits the meaning of exit code 2. Report the finding as `unresolved` and use `gaps_present` if the omission blocks operator action. The neighboring script stays outside the evidence boundary.
 
 ## Completion check
 
-The isolation method is stated with its evidence or the result is `not_run`; findings rely only on the mode's permitted evidence; the verdict uses that mode's labels; and nothing was edited.
+State the isolation method and its evidence or report `not_run`. Base findings on the mode's permitted evidence and use its verdict labels. For a performed recheck, account for each requested finding with evidence or an explicit evidence gap. Leave the reviewed artifact untouched.
