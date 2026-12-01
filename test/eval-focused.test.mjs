@@ -65,6 +65,7 @@ const deny = () => {
   throw new Error('External work forbidden in this test');
 };
 childProcess.spawn = childProcess.execFile = globalThis.fetch = deny;
+fs.writeFile = fs.rename = deny;
 fs.mkdir = file => { throw new Error('MKDIR_GUARD: ' + path.relative(process.cwd(), file)); };
 syncBuiltinESMExports();
 // Let eligible modes reach the guarded archive creation on any test host.
@@ -80,6 +81,7 @@ Object.defineProperty(process, 'platform', { value: 'darwin' });
     ['equal', 0.6674804, expectedBeta7Usd],
     ['over', 0.66748040000001, expectedBeta7Usd],
     ['sub-ulp', 0.6674804000000001, expectedBeta7Usd],
+    ['min-positive', Number.MIN_VALUE, 12.8],
     ['precise', 0.66748040000006, 13.46748040000006],
   ]) {
     await writeFile(path.join(root, `evals/focused-${name}.mjs`), `
@@ -89,11 +91,12 @@ export const plan = { ...beta7, id: 'focused-budget-${name}', managementBudgetUs
   priorDiagnostic: { ...beta7.priorDiagnostic, apiEquivalentUsd: ${prior} } };
 `);
   }
-  for (const [planArgs, projectedTotalUsd, managementBudgetUsd, pilotEligible, plannedCalls, priorDiagnosticCalls] of [
+  for (const [planArgs, projectedTotalUsd, managementBudgetUsd, pilotEligible, plannedCalls, priorDiagnosticCalls, budgetExcessUsdExact] of [
     [[], expectedBeta7Usd, 15, true, 32, 8],
     [['--plan', 'evals/focused-equal.mjs'], expectedBeta7Usd, expectedBeta7Usd, true, 32, 8],
     [['--plan', 'evals/focused-over.mjs'], 13.46748040000001, expectedBeta7Usd, false, 32, 8],
-    [['--plan', 'evals/focused-sub-ulp.mjs'], expectedBeta7Usd, expectedBeta7Usd, false, 32, 8],
+    [['--plan', 'evals/focused-sub-ulp.mjs'], expectedBeta7Usd, expectedBeta7Usd, false, 32, 8, '1e-16'],
+    [['--plan', 'evals/focused-min-positive.mjs'], 12.8, 12.8, false, 32, 8, '5e-324'],
     [['--plan', 'evals/focused-precise.mjs'], 13.46748040000006, 13.46748040000006, true, 32, 8],
     [['--plan', 'evals/focused-next.mjs'], 16, 10, false, 40, 0],
   ]) {
@@ -109,19 +112,51 @@ export const plan = { ...beta7, id: 'focused-budget-${name}', managementBudgetUs
     assert.equal(report.managementBudgetUsd, managementBudgetUsd);
     assert.equal(report.pilotEligible, pilotEligible);
     assert.equal(report.pilotBlockReason, pilotEligible ? null : 'MANAGEMENT_BUDGET');
+    assert.equal(report.budgetExcessUsdExact, budgetExcessUsdExact);
 
     const pilot = invoke('--pilot', planArgs);
     assert.equal(pilot.status, 1, pilot.stderr);
     assert.equal(pilot.stdout, '');
-    const projection = projectedTotalUsd === managementBudgetUsd ? 'unrounded projected total' : `projected total USD ${projectedTotalUsd}`;
+    const detail = budgetExcessUsdExact
+      ? `projected total exceeds management budget USD ${managementBudgetUsd} by exactly USD ${budgetExcessUsdExact} (numeric projection rounds to the budget)`
+      : `projected total USD ${projectedTotalUsd} exceeds management budget USD ${managementBudgetUsd}`;
     assert.equal(pilot.stderr.trim(), pilotEligible
       ? `MKDIR_GUARD: ${path.join('eval-results', report.plan.id)}`
-      : `MANAGEMENT_BUDGET: ${projection} exceeds management budget USD ${managementBudgetUsd}`);
+      : `MANAGEMENT_BUDGET: ${detail}`);
   }
   for (const mode of ['--continue', '--summarize']) {
     const result = invoke(mode, ['--plan', 'evals/focused-next.mjs']);
     assert.equal(result.status, 1, result.stderr);
     assert.equal(result.stderr.trim(), `MKDIR_GUARD: ${path.join('eval-results', next.plan.id, '.running')}`);
+  }
+  const invalidPlans = [
+    ['missing-budget', 'managementBudgetUsd', 'delete plan.managementBudgetUsd'],
+    ['missing-prior-parent', 'priorDiagnostic.apiEquivalentUsd', 'delete plan.priorDiagnostic'],
+    ['null-prior-parent', 'priorDiagnostic.apiEquivalentUsd', 'plan.priorDiagnostic = null'],
+    ['missing-prior', 'priorDiagnostic.apiEquivalentUsd', 'delete plan.priorDiagnostic.apiEquivalentUsd'],
+    ['string-budget', 'managementBudgetUsd', 'plan.managementBudgetUsd = "private input marker"'],
+    ['null-prior', 'priorDiagnostic.apiEquivalentUsd', 'plan.priorDiagnostic.apiEquivalentUsd = null'],
+  ];
+  for (const [name, value] of [['nan', 'NaN'], ['infinity', 'Infinity']]) {
+    invalidPlans.push(
+      [`${name}-budget`, 'managementBudgetUsd', `plan.managementBudgetUsd = ${value}`],
+      [`${name}-prior`, 'priorDiagnostic.apiEquivalentUsd', `plan.priorDiagnostic.apiEquivalentUsd = ${value}`],
+    );
+  }
+  for (const [name, field, change] of invalidPlans) {
+    const file = `evals/focused-invalid-${name}.mjs`;
+    await writeFile(path.join(root, file), `
+import { plan as beta7 } from './focused-beta7.mjs';
+export { cases } from './focused-beta7.mjs';
+export const plan = { ...beta7, id: 'focused-invalid-${name}', priorDiagnostic: { ...beta7.priorDiagnostic } };
+${change};
+`);
+    for (const mode of ['--dry-run', '--pilot', '--continue', '--summarize']) {
+      const result = invoke(mode, ['--plan', file]);
+      assert.equal(result.status, 1, result.stderr);
+      assert.equal(result.stdout, '');
+      assert.equal(result.stderr.trim(), `plan.${field} must be a finite number`);
+    }
   }
   assert.deepEqual(await readdir(archives), []);
   assert(!(await readdir(root)).includes('unexpected-external-work'));

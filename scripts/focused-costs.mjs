@@ -6,7 +6,8 @@ function decimal(value) {
   return { units: BigInt(whole + fraction), power: Number(exponent) - fraction.length };
 }
 const zero = decimal(0);
-const usd = amount => Number(`${amount.units}e${amount.power}`);
+const decimalText = amount => `${amount.units}e${amount.power}`;
+const usd = amount => Number(decimalText(amount));
 function sum(...terms) {
   const power = Math.min(0, ...terms.map(term => term.power));
   const units = terms.reduce((n, term) => n + term.units * 10n ** BigInt(term.power - power), 0n);
@@ -62,9 +63,13 @@ export function focusedBudget(plan, matrix, records) {
     return times(high, matrix.filter(m => m.provider === provider).length - lane.length);
   }));
   const projected = sum(cumulative, remaining);
-  return { overBudget: exceeds(projected, decimal(plan.managementBudgetUsd)), costs: {
+  const projectedTotalUsd = usd(projected);
+  const budgetDelta = sum(projected, times(decimal(plan.managementBudgetUsd), -1));
+  const overBudget = budgetDelta.units > 0n;
+  const budgetExcessUsdExact = overBudget && projectedTotalUsd === plan.managementBudgetUsd ? decimalText(budgetDelta) : null;
+  return { overBudget, budgetExcessUsdExact, costs: {
     apiEquivalentUsd: usd(spent), priorDiagnosticUsd: plan.priorDiagnostic.apiEquivalentUsd,
-    cumulativeApiEquivalentUsd: usd(cumulative), remainingProjectionUsd: usd(remaining), projectedTotalUsd: usd(projected), missingUsage,
+    cumulativeApiEquivalentUsd: usd(cumulative), remainingProjectionUsd: usd(remaining), projectedTotalUsd, missingUsage,
     reportedClaudeUsd: attempted.filter(r => r.provider === 'claude').reduce((total, r) => total + (r.reportedCostUsd ?? 0), 0),
     managementBudgetUsd: plan.managementBudgetUsd, hardBillingCap: false,
   } };

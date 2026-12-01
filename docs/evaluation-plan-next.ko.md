@@ -1,6 +1,10 @@
 # 다음 한정 평가 계획
 
-> **2026-10-31 중단:** pilot 4회 중 2회(R2 스킬 arm, Codex·Claude 각 1회, API 환산 US$0.1462452)만 실행됐습니다. runner는 남은 호출을 회당 최소 US$0.4로 보수적으로 예측하는데, 38회가 남은 이 계획에서는 예측 총액이 약 US$15.3이 되어 관리 예산 US$10을 넘었습니다. 그래서 세 번째 호출 전에 `MANAGEMENT_BUDGET`으로 멈췄습니다. 예산 산정 단계의 오류이며, 이 계획은 처음부터 US$10으로 완주할 수 없었습니다. 사용자 결정에 따라 평가를 여기서 중단했습니다. `eval-results/focused-next-2026-10-31/`는 수정하지 않고 보존합니다. 재개하려면 예산과 누적 호출 상한(이번 2회 포함)을 새로 합의하고 새 archive로 시작해야 합니다. 실행된 2회는 수동 판정하지 않았습니다. Codex는 구조 판정 `REVIEW_REQUIRED`이고, Claude는 native `Skill` 결과에서 원문 전체가 보이지 않아 `UNCLEAR`입니다.
+> **현재 상태:** 40회 계획의 시작 전 예측액은 US$16으로 관리 예산 US$10을 초과합니다. 현재 runner는 새 pilot을 `MANAGEMENT_BUDGET`으로 거부합니다. archive 생성과 Docker·provider CLI 검사 전에 종료하며 호출은 0회입니다.
+
+> **2026-10-31 실행 기록:** 당시 pilot은 예정된 4회 중 2회(R2 스킬 arm, Codex·Claude 각 1회, API 환산 US$0.1462452)를 시도했습니다. 남은 38회에 회당 최소 US$0.4를 적용한 예측 총액이 약 US$15.3에 이르러 세 번째 호출 전에 `MANAGEMENT_BUDGET`으로 멈췄습니다. 사용자 결정으로 평가를 중단했으며 두 관찰은 수동 판정하지 않았습니다. Codex는 구조 판정 `REVIEW_REQUIRED`이고, Claude는 native `Skill` 결과에서 원문 전체가 보이지 않아 `UNCLEAR`입니다.
+
+`eval-results/focused-next-2026-10-31/`는 당시 상태로 보존합니다. 현재 runner로 이 archive를 이어서 실행하거나 다시 집계하지 않습니다. 새 평가를 시작하려면 기존 2회를 포함한 누적 호출 상한과 예산을 다시 합의하고 새 archive를 사용해야 합니다.
 
 2026-10-31에 범위와 예산(40회, 관리 예산 US$10)을 승인받았습니다. 대상은 beta.8 이후 스킬 개정(P1 trigger·규칙 보강, P2 섹션·완료 점검·`Next:` 형식)과 관찰기 수정이며, 스킬 원본은 `863450fc861d392bc94c08ca6c778a5b395c8761`에 고정합니다. 사례와 설정은 [plan 파일](../evals/focused-next.mjs)에 있습니다.
 
@@ -36,9 +40,9 @@ beta.7 기록에는 원시 provider stream이 없어 기존 관찰을 새 분류
 | 대조군 | 16 |
 | pilot 포함 합계 | **40** |
 
-beta.7 실측 평균(Codex 약 US$0.04/회, Claude Code 약 US$0.11/회)으로 약 US$3를 예상합니다. 관리 예산은 US$10이며 hard billing cap이 아닙니다. 자동 재시도·대체 모델·유료 grader는 쓰지 않으며, 모델과 effort는 beta.7과 같습니다.
+계획 작성 당시에는 beta.7 실측 평균(Codex 약 US$0.04/회, Claude Code 약 US$0.11/회)을 바탕으로 약 US$3를 예상했습니다. 현재 시작 전 예산 판정에는 호출당 최소 US$0.4를 적용합니다. US$10은 runner의 관리 예산이며 실제 청구액 상한을 보장하지 않습니다. 자동 재시도·대체 모델·유료 grader는 쓰지 않으며, 모델과 effort는 beta.7과 같습니다.
 
-## 실행 방법
+## 비용 없이 현재 계획 확인
 
 beta.7 runner인 `scripts/evaluate-focused.mjs`가 `--plan`을 받도록 일반화했습니다. 인자가 없으면 beta.7 plan을 그대로 사용합니다. 대조군 arm은 `control` 버전으로 기록되며, summary에 `controlCounts`와 사례별 `comparison`이 추가됩니다.
 
@@ -46,17 +50,9 @@ beta.7 runner인 `scripts/evaluate-focused.mjs`가 `--plan`을 받도록 일반�
 node scripts/evaluate-focused.mjs --plan evals/focused-next.mjs --dry-run
 ```
 
-dry run은 40회 호출 목록과 유료 호출 0회를 출력합니다. 실행은 pilot 4회(첫 사례의 두 arm × 두 도구) → 검토 → 나머지 36회 순서입니다.
+dry run은 40회 호출 목록과 함께 `paidCalls: 0`, `projectedTotalUsd: 16`, `managementBudgetUsd: 10`, `pilotEligible: false`, `pilotBlockReason: "MANAGEMENT_BUDGET"`를 출력합니다.
 
-```bash
-node scripts/evaluate-focused.mjs --plan evals/focused-next.mjs --pilot
-```
-
-```bash
-node scripts/evaluate-focused.mjs --plan evals/focused-next.mjs --continue
-```
-
-## 실행 전 준비
+## 2026-10-31 실행 전 확인 기록
 
 2026-10-31에 모델 호출 없이 다음을 확인했습니다.
 
@@ -65,4 +61,4 @@ node scripts/evaluate-focused.mjs --plan evals/focused-next.mjs --continue
 - **Codex `0.166.0`:** runner와 같은 임시 HOME·`CODEX_HOME`으로 `codex debug prompt-input`을 렌더링했습니다. 스킬 arm에는 fixture의 sharpen 스킬 8개만 보였고, 대조군 arm에는 sharpen 스킬이 없었습니다. 두 arm 모두 전역 `AGENTS.md` 표지와 `~/.agents/skills`의 개인 스킬이 0건이었습니다. 같은 명령을 실제 HOME으로 실행하면 둘 다 나타나므로 확인 방법은 유효합니다.
 - **Claude Code `2.1.316`:** runner와 같은 `sandbox-exec` 프로필에서 `~/.claude/skills`, `~/.claude/projects`, `~/.agents/skills`의 읽기가 거부됐고, CLI 실행과 일반 경로 읽기는 가능했습니다.
 
-남은 한계도 있습니다. `~/.claude/plugins`의 plugin 스킬은 읽기 제한 목록에 없고, `--setting-sources project`로 사용자 범위 plugin이 꺼진다는 점에 의존합니다. Claude가 실제로 어떤 스킬 목록을 받는지는 모델 호출 없이 확인하지 못했으므로, pilot 결과에서 대조군 응답과 스킬 접근 기록을 먼저 확인합니다.
+`~/.claude/plugins`의 plugin 스킬은 읽기 제한 목록에 없고, `--setting-sources project`로 사용자 범위 plugin이 꺼진다는 점에 의존했습니다. Claude가 실제로 받은 스킬 목록은 실행 전 확인에서 검증하지 못했고, pilot은 대조군을 호출하기 전에 중단됐습니다.

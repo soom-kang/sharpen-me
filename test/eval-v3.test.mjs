@@ -240,7 +240,7 @@ function focusedAccessRow(accesses, testCase = focusedAccessCase, version = 'aft
   const record = { ...observed, providerCalled: true, baselineChecks: [], afterChecks: [], forbiddenChanges: [] };
   // Additional trace fields must never spill into summary.json.
   for (const trace of record.skillAccessEvidence) trace.arguments = 'private arguments';
-  return focusedSummaryRow(item, record, { semantic: 'PASS' });
+  return JSON.parse(JSON.stringify(focusedSummaryRow(item, record, { semantic: 'PASS' })));
 }
 
 test('focused summary distinguishes native acknowledgment, full source, and incomplete Skill access', () => {
@@ -286,12 +286,28 @@ test('focused summary matches original names before masking and publishes only t
   assert.equal(access.skill, 'private-wrong');
   assert.doesNotMatch(JSON.stringify(wrong), /private/);
 
+  const legacy = { ...access, skill: testCase.skill };
+  const legacyRow = JSON.parse(JSON.stringify(focusedSummaryRow(item, { ...record, skillAccessEvidence: [legacy] }, { semantic: 'PASS' })));
+  assert.deepEqual(legacyRow.skillAccessEvidence,
+    [{ skill: '<other-skill>', via: 'Read', kind: null, completion: 'success', fullSourceObserved: true }]);
+  assert.deepEqual([legacyRow.fullExpectedSourceObserved, legacyRow.structural, legacyRow.status], [true, 'REVIEW_REQUIRED', 'PASS']);
+
   const invalid = { skill: testCase.skill, via: 'private command', kind: 'private kind', completion: 'private result',
     fullSourceObserved: { args: 'private input' }, other: 'private trace' };
-  const row = focusedSummaryRow(item, { ...record, skillAccessEvidence: [invalid] }, { semantic: 'PASS' });
-  assert.deepEqual(JSON.parse(JSON.stringify(row.skillAccessEvidence)), [{ skill: '<other-skill>' }]);
-  assert.deepEqual([row.structural, row.status], ['UNCLEAR', 'UNCLEAR']);
-  assert.doesNotMatch(JSON.stringify(row), /private/);
+  const incomplete = { ...legacy, via: 'private command' };
+  const missing = { skill: { name: 'private skill' }, arguments: 'private arguments' };
+  for (const [event, expected] of [
+    [invalid, { skill: '<other-skill>', via: null, kind: null, completion: null, fullSourceObserved: null }],
+    [incomplete, { skill: '<other-skill>', via: null, kind: null, completion: 'success', fullSourceObserved: true }],
+    [missing, { skill: '<unattributed-skill>', via: null, kind: null, completion: null, fullSourceObserved: null }],
+    [null, { skill: '<unattributed-skill>', via: null, kind: null, completion: null, fullSourceObserved: null }],
+  ]) {
+    const serialized = JSON.stringify(focusedSummaryRow(item, { ...record, skillAccessEvidence: [event] }, { semantic: 'PASS' }));
+    const row = JSON.parse(serialized);
+    assert.deepEqual(row.skillAccessEvidence, [expected]);
+    assert.deepEqual([row.fullExpectedSourceObserved, row.structural, row.status], [false, 'UNCLEAR', 'UNCLEAR']);
+    assert.doesNotMatch(serialized, /private/);
+  }
 });
 
 test('focused summary attributes full source to expected skills and keeps discovery distinct', () => {
@@ -325,7 +341,7 @@ test('focused summary distinguishes absent observations, legacy records, and emp
     loadingEvidence: [{ skill: item.testCase.skill, fullSourceObserved: true }] };
   for (const [record, called, status] of [[undefined, false, 'NOT_RUN'],
     [{ providerCalled: false, skillAccessEvidence: [] }, false, 'NOT_RUN'], [legacy, true, 'UNCLEAR']]) {
-    const row = focusedSummaryRow(item, record);
+    const row = JSON.parse(JSON.stringify(focusedSummaryRow(item, record)));
     assert.deepEqual(row.expectedSkills, [item.testCase.skill]);
     assert.deepEqual([row.called, row.skillAccessEvidence, row.fullExpectedSourceObserved, row.status], [called, null, null, status]);
   }

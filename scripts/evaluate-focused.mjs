@@ -11,7 +11,7 @@ import { root } from './verify.mjs';
 import { run } from './process.mjs';
 import { sourceSnapshot, sha256 } from './eval-resume.mjs';
 import { sanitize, sanitizeObservation, parseEvents } from './eval-observation.mjs';
-import { expectedSkillsFor, fullSkillSourceObserved, providerCommand, taskPrompt, observeV3 } from './eval-v3-observation.mjs';
+import { expectedSkillsFor, fullSkillSourceObserved, validSkillAccess, providerCommand, taskPrompt, observeV3 } from './eval-v3-observation.mjs';
 import { idOf, seal, validateRecords, stoppingReasons } from './eval-v3-contract.mjs';
 import { blindPacket, blindId, structuralStatus, combinedStatus } from './eval-v3-summary.mjs';
 import { createProviderDispatch, readChangedFiles, versions } from './eval-v3.mjs';
@@ -28,6 +28,8 @@ export function focusedMatrix(plan, cases) {
 }
 async function configure(planFile) {
   ({ plan, cases } = await import(pathToFileURL(path.resolve(root, planFile)).href));
+  if (!Number.isFinite(plan?.managementBudgetUsd)) throw new Error('plan.managementBudgetUsd must be a finite number');
+  if (!Number.isFinite(plan.priorDiagnostic?.apiEquivalentUsd)) throw new Error('plan.priorDiagnostic.apiEquivalentUsd must be a finite number');
   directory = path.join(root, 'eval-results', plan.id);
   frozen = path.join(directory, 'frozen');
   matrix = focusedMatrix(plan, cases);
@@ -69,11 +71,11 @@ const summarySkill = skill => summarySkills.has(skill) ? skill : '<other-skill>'
 function summaryAccess(event) {
   const { skill, via, kind, completion, fullSourceObserved } = event ?? {};
   return {
-    skill: summarySkill(skill),
-    via: ['command', 'Read', 'Skill', 'Grep', 'Glob'].includes(via) ? via : undefined,
-    kind: ['content', 'discovery'].includes(kind) ? kind : undefined,
-    completion: ['success', 'failed', 'missing'].includes(completion) ? completion : undefined,
-    fullSourceObserved: typeof fullSourceObserved === 'boolean' ? fullSourceObserved : undefined,
+    skill: typeof skill === 'string' ? summarySkill(skill) : '<unattributed-skill>',
+    via: ['command', 'Read', 'Skill', 'Grep', 'Glob'].includes(via) ? via : null,
+    kind: ['content', 'discovery'].includes(kind) ? kind : null,
+    completion: ['success', 'failed', 'missing'].includes(completion) ? completion : null,
+    fullSourceObserved: typeof fullSourceObserved === 'boolean' ? fullSourceObserved : null,
   };
 }
 export function focusedSummaryRow(item, record, grade) {
@@ -83,8 +85,9 @@ export function focusedSummaryRow(item, record, grade) {
   const expectedSkills = expectedSkillsFor(testCase);
   const evidence = called && Array.isArray(record.skillAccessEvidence) ? record.skillAccessEvidence : null;
   // Match original names before redacting: different unrelated skills share one public label.
-  const fullExpectedSourceObserved = evidence && expectedSkills.length
-    ? expectedSkills.every(skill => fullSkillSourceObserved(evidence.filter(Boolean), skill)) : null;
+  const validEvidence = evidence?.filter(validSkillAccess);
+  const fullExpectedSourceObserved = validEvidence && expectedSkills.length
+    ? expectedSkills.every(skill => fullSkillSourceObserved(validEvidence, skill)) : null;
   const skill = testCase.skill === 'none' ? 'none' : summarySkill(testCase.skill);
   return { id: idOf(item), case: testCase.id, provider, arm: version, skill, category: testCase.category,
     structural, semantic: grade?.semantic ?? 'UNCLEAR', status: combinedStatus(structural, grade?.semantic),
@@ -133,19 +136,22 @@ export async function main(args = process.argv.slice(2)) {
   await configure(planFile);
   validatePlan();
   if (mode === '--dry-run' || mode === '--pilot') {
-    const { costs: { projectedTotalUsd, managementBudgetUsd }, overBudget } = focusedBudget(plan, matrix, []);
+    const { costs: { projectedTotalUsd, managementBudgetUsd }, overBudget, budgetExcessUsdExact } = focusedBudget(plan, matrix, []);
     const pilotEligible = !overBudget;
     const pilotBlockReason = pilotEligible ? null : 'MANAGEMENT_BUDGET';
     if (mode === '--dry-run') {
       console.log(JSON.stringify({ plan, calls: matrix.map(item => ({ id: idOf(item), provider: item.provider, arm: item.version, case: item.testCase.id })),
         plannedCalls: matrix.length, priorDiagnosticCalls: plan.priorDiagnostic.attemptedCalls,
         maximumCumulativeCalls: plan.priorDiagnostic.attemptedCalls + matrix.length, paidCalls: 0,
-        projectedTotalUsd, managementBudgetUsd, pilotEligible, pilotBlockReason }, null, 2));
+        projectedTotalUsd, managementBudgetUsd, pilotEligible, pilotBlockReason,
+        ...(budgetExcessUsdExact ? { budgetExcessUsdExact } : {}) }, null, 2));
       return;
     }
     if (!pilotEligible) {
-      const projection = projectedTotalUsd === managementBudgetUsd ? 'unrounded projected total' : `projected total USD ${projectedTotalUsd}`;
-      throw new Error(`${pilotBlockReason}: ${projection} exceeds management budget USD ${managementBudgetUsd}`);
+      const detail = budgetExcessUsdExact
+        ? `projected total exceeds management budget USD ${managementBudgetUsd} by exactly USD ${budgetExcessUsdExact} (numeric projection rounds to the budget)`
+        : `projected total USD ${projectedTotalUsd} exceeds management budget USD ${managementBudgetUsd}`;
+      throw new Error(`${pilotBlockReason}: ${detail}`);
     }
   }
   assert.equal(process.version, 'v24.20.0');

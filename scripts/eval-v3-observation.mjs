@@ -106,11 +106,15 @@ export function fullSkillSourceObserved(evidence, skill) {
   return evidence.some(e => e.skill === skill && e.kind !== 'discovery' && e.completion === 'success' && e.fullSourceObserved === true);
 }
 
+export function validSkillAccess(e) {
+  return e && typeof e.skill === 'string' &&
+    ['Read','Skill','Grep','Glob','command'].includes(e.via) && ['success','failed','missing'].includes(e.completion) &&
+    (e.kind === undefined || ['content','discovery'].includes(e.kind)) &&
+    typeof e.fullSourceObserved === 'boolean' && (!e.fullSourceObserved || e.completion === 'success');
+}
+
 export function skillSelection(evidence, expected, providerCompleted) {
-  if (!Array.isArray(evidence) || evidence.some(e => !e || typeof e.skill !== 'string' ||
-      !['Read','Skill','Grep','Glob','command'].includes(e.via) || !['success','failed','missing'].includes(e.completion) ||
-      (e.kind !== undefined && !['content','discovery'].includes(e.kind)) ||
-      typeof e.fullSourceObserved !== 'boolean' || (e.fullSourceObserved && e.completion !== 'success'))) return 'UNCLEAR';
+  if (!Array.isArray(evidence) || !evidence.every(validSkillAccess)) return 'UNCLEAR';
   if (evidence.some(e => e.completion === 'success' && (e.kind !== 'discovery' || !expected.length) && !expected.includes(e.skill))) return 'FAIL';
   if (evidence.some(e => e.completion !== 'success')) return 'UNCLEAR';
   if (!providerCompleted) return 'NOT_RUN';
