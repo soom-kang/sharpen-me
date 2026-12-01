@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import assert from 'node:assert/strict';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { focusedBudget, focusedEstimateUsd } from './focused-costs.mjs';
 import { catalog } from './catalog.mjs';
 import { root } from './verify.mjs';
 import { run } from './process.mjs';
@@ -63,38 +64,6 @@ function validatePlan() {
     assert.doesNotMatch(taskPrompt('codex', testCase), /sharpen-(assess|dedupe|clarify|challenge|refine|review|brief|cold-review)|expectedSkills|mustNot|\.agents|\.claude/);
   }
 }
-function estimate(record) {
-  const u = record.usage, p = plan.pricing[record.provider];
-  if (!u || !Number.isFinite(u.input_tokens) || !Number.isFinite(u.output_tokens)) return null;
-  const cached = u.cached_input_tokens ?? u.cache_read_input_tokens ?? 0;
-  const created = u.cache_write_input_tokens ?? u.cache_creation_input_tokens ?? 0;
-  const uncached = record.provider === 'codex' ? u.input_tokens - cached - created : u.input_tokens;
-  if (uncached < 0) return null;
-  const longWrite = u.cache_creation?.ephemeral_1h_input_tokens ?? 0;
-  return (uncached * p.input + cached * p.cacheRead + created * p.cacheWrite +
-    longWrite * ((p.cacheWriteLong ?? p.cacheWrite) - p.cacheWrite) + u.output_tokens * p.output) / 1e6;
-}
-function costs(records) {
-  const attempted = records.filter(r => r.providerCalled);
-  const missing = attempted.filter(r => estimate(r) === null).map(r => r.id);
-  const apiEquivalentUsd = attempted.reduce((sum, r) => sum + (estimate(r) ?? 0), 0);
-  // Include a conservative short-cache-write projection for never-called slots.
-  let remainingProjectionUsd = 0;
-  for (const provider of ['codex', 'claude']) {
-    const lane = attempted.filter(r => r.provider === provider), p = plan.pricing[provider];
-    const high = Math.max(0.4, ...lane.map(r => {
-      const u = r.usage ?? {};
-      const input = (u.input_tokens ?? 0) + (provider === 'claude' ? (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) : 0);
-      return (input * p.cacheWrite + (u.output_tokens ?? 0) * p.output) / 1e6;
-    }));
-    remainingProjectionUsd += (matrix.filter(m => m.provider === provider).length - lane.length) * high;
-  }
-  return { apiEquivalentUsd, priorDiagnosticUsd: plan.priorDiagnostic.apiEquivalentUsd,
-    cumulativeApiEquivalentUsd: apiEquivalentUsd + plan.priorDiagnostic.apiEquivalentUsd,
-    remainingProjectionUsd, projectedTotalUsd: apiEquivalentUsd + plan.priorDiagnostic.apiEquivalentUsd + remainingProjectionUsd, missingUsage: missing,
-    reportedClaudeUsd: attempted.filter(r => r.provider === 'claude').reduce((sum, r) => sum + (r.reportedCostUsd ?? 0), 0),
-    managementBudgetUsd: plan.managementBudgetUsd, hardBillingCap: false };
-}
 export function focusedSummaryRow(item, record, grade) {
   const { testCase, provider, version } = item;
   const structural = structuralStatus(record, testCase);
@@ -132,7 +101,7 @@ async function writeSummary(metadata, records, halt) {
   const skillRows = rows.filter(row => row.arm === 'after'), controlRows = rows.filter(row => row.arm === 'control');
   const counts = count(skillRows);
   const summary = { planId: plan.id, commit: plan.commit, plannedCalls: matrix.length, attemptedCalls: records.filter(r => r.providerCalled).length,
-    halt, counts, costs: costs(records), focusedPassed: counts.PASS === skillRows.length, releaseReady: false,
+    halt, counts, costs: focusedBudget(plan, matrix, records).costs, focusedPassed: counts.PASS === skillRows.length, releaseReady: false,
     ...(controlRows.length ? { controlCounts: count(controlRows), comparison: controlRows.map(control => ({ case: control.case, provider: control.provider,
       skills: skillRows.find(row => row.case === control.case && row.provider === control.provider).status, control: control.status })) } : {}),
     limitation: controlRows.length
@@ -150,11 +119,8 @@ export async function main(args = process.argv.slice(2)) {
   await configure(planFile);
   validatePlan();
   if (mode === '--dry-run' || mode === '--pilot') {
-    const initialCosts = costs([]);
-    // Remove floating-point noise so a decimal budget can match the projection.
-    const projectedTotalUsd = Number(initialCosts.projectedTotalUsd.toPrecision(15));
-    const { managementBudgetUsd } = initialCosts;
-    const pilotEligible = projectedTotalUsd <= managementBudgetUsd;
+    const { costs: { projectedTotalUsd, managementBudgetUsd }, overBudget } = focusedBudget(plan, matrix, []);
+    const pilotEligible = !overBudget;
     const pilotBlockReason = pilotEligible ? null : 'MANAGEMENT_BUDGET';
     if (mode === '--dry-run') {
       console.log(JSON.stringify({ plan, calls: matrix.map(item => ({ id: idOf(item), provider: item.provider, arm: item.version, case: item.testCase.id })),
@@ -164,7 +130,8 @@ export async function main(args = process.argv.slice(2)) {
       return;
     }
     if (!pilotEligible) {
-      throw new Error(`${pilotBlockReason}: projected total USD ${projectedTotalUsd} exceeds management budget USD ${managementBudgetUsd}`);
+      const projection = projectedTotalUsd === managementBudgetUsd ? 'unrounded projected total' : `projected total USD ${projectedTotalUsd}`;
+      throw new Error(`${pilotBlockReason}: ${projection} exceeds management budget USD ${managementBudgetUsd}`);
     }
   }
   assert.equal(process.version, 'v24.20.0');
@@ -226,8 +193,8 @@ export async function main(args = process.argv.slice(2)) {
     const pilotBound = mode === '--pilot' ? plan.pilotCalls : plan.maxCalls;
     const dispatchProvider = createProviderDispatch(dispatch, plan.maxCalls, value => save(path.join(directory, 'dispatch.json'), value));
     for (let offset = dispatch.length; offset < pilotBound; offset += 2) {
-      const budget = costs(records);
-      if (budget.missingUsage.length || (records.length && budget.projectedTotalUsd > plan.managementBudgetUsd)) {
+      const { costs: budget, overBudget } = focusedBudget(plan, matrix, records);
+      if (budget.missingUsage.length || overBudget) {
         halt = budget.missingUsage.length ? 'USAGE_UNAVAILABLE' : 'MANAGEMENT_BUDGET'; break;
       }
       const pair = matrix.slice(offset, offset + 2);
@@ -306,7 +273,7 @@ export async function main(args = process.argv.slice(2)) {
         const record = seal({ schemaVersion: 3, id: idOf(item), provider, version, repeat: 1, case: testCase.id,
           inputHash: metadata.inputHash, ...sanitizeObservation(observation, cwd) });
         await save(path.join(directory, 'records', `${record.id}.json`), record); records.push(record);
-        console.log(JSON.stringify({ id: record.id, called: record.providerCalled, status: record.status, reason: record.reason, usd: estimate(record) }));
+        console.log(JSON.stringify({ id: record.id, called: record.providerCalled, status: record.status, reason: record.reason, usd: focusedEstimateUsd(record, plan.pricing) }));
       }));
       await writeSummary(metadata, records, halt);
       if (halt) break;

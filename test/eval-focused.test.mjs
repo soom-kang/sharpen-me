@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { focusedMatrix } from '../scripts/evaluate-focused.mjs';
+import { focusedBudget } from '../scripts/focused-costs.mjs';
 import { idOf } from '../scripts/eval-v3-contract.mjs';
 import { taskPrompt } from '../scripts/eval-v3-observation.mjs';
 import * as beta7 from '../evals/focused-beta7.mjs';
@@ -75,14 +76,25 @@ Object.defineProperty(process, 'platform', { value: 'darwin' });
     { cwd: root, encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: '' } });
 
   const expectedBeta7Usd = 13.4674804; // Includes the $0.6674804 diagnostic spend.
-  await writeFile(path.join(root, 'evals/focused-equal.mjs'), `
+  for (const [name, prior, budget] of [
+    ['equal', 0.6674804, expectedBeta7Usd],
+    ['over', 0.66748040000001, expectedBeta7Usd],
+    ['sub-ulp', 0.6674804000000001, expectedBeta7Usd],
+    ['precise', 0.66748040000006, 13.46748040000006],
+  ]) {
+    await writeFile(path.join(root, `evals/focused-${name}.mjs`), `
 import { plan as beta7 } from './focused-beta7.mjs';
 export { cases } from './focused-beta7.mjs';
-export const plan = { ...beta7, id: 'focused-budget-equal', managementBudgetUsd: ${expectedBeta7Usd} };
+export const plan = { ...beta7, id: 'focused-budget-${name}', managementBudgetUsd: ${budget},
+  priorDiagnostic: { ...beta7.priorDiagnostic, apiEquivalentUsd: ${prior} } };
 `);
+  }
   for (const [planArgs, projectedTotalUsd, managementBudgetUsd, pilotEligible, plannedCalls, priorDiagnosticCalls] of [
     [[], expectedBeta7Usd, 15, true, 32, 8],
     [['--plan', 'evals/focused-equal.mjs'], expectedBeta7Usd, expectedBeta7Usd, true, 32, 8],
+    [['--plan', 'evals/focused-over.mjs'], 13.46748040000001, expectedBeta7Usd, false, 32, 8],
+    [['--plan', 'evals/focused-sub-ulp.mjs'], expectedBeta7Usd, expectedBeta7Usd, false, 32, 8],
+    [['--plan', 'evals/focused-precise.mjs'], 13.46748040000006, 13.46748040000006, true, 32, 8],
     [['--plan', 'evals/focused-next.mjs'], 16, 10, false, 40, 0],
   ]) {
     const dryRun = invoke('--dry-run', planArgs);
@@ -101,9 +113,10 @@ export const plan = { ...beta7, id: 'focused-budget-equal', managementBudgetUsd:
     const pilot = invoke('--pilot', planArgs);
     assert.equal(pilot.status, 1, pilot.stderr);
     assert.equal(pilot.stdout, '');
+    const projection = projectedTotalUsd === managementBudgetUsd ? 'unrounded projected total' : `projected total USD ${projectedTotalUsd}`;
     assert.equal(pilot.stderr.trim(), pilotEligible
       ? `MKDIR_GUARD: ${path.join('eval-results', report.plan.id)}`
-      : `MANAGEMENT_BUDGET: projected total USD ${projectedTotalUsd} exceeds management budget USD ${managementBudgetUsd}`);
+      : `MANAGEMENT_BUDGET: ${projection} exceeds management budget USD ${managementBudgetUsd}`);
   }
   for (const mode of ['--continue', '--summarize']) {
     const result = invoke(mode, ['--plan', 'evals/focused-next.mjs']);
@@ -112,4 +125,45 @@ export const plan = { ...beta7, id: 'focused-budget-equal', managementBudgetUsd:
   }
   assert.deepEqual(await readdir(archives), []);
   assert(!(await readdir(root)).includes('unexpected-external-work'));
+});
+
+test('per-pair projection preserves the cap when actual calls cost exactly the lane reserve', () => {
+  const matrix = focusedMatrix(beta7.plan, beta7.cases);
+  const records = matrix.map(({ provider }) => ({ provider, providerCalled: true,
+    usage: { input_tokens: 0, output_tokens: provider === 'codex' ? 40000 : 20000 } }));
+  const cap = 13.4674804;
+  for (let count = 0; count <= matrix.length; count += 2) {
+    for (const [prior, limit, projected, over] of [
+      [0.6674804, cap, cap, false],
+      [0.66748040000001, cap, 13.46748040000001, true],
+      [0.66748040000006, 13.46748040000006, 13.46748040000006, false],
+      [0.6674804000000001, cap, cap, true], // Excess smaller than a JSON number's precision at the total.
+      [0.6674804, 15, cap, false],
+    ]) {
+      const plan = { ...beta7.plan, managementBudgetUsd: limit, priorDiagnostic: { apiEquivalentUsd: prior } };
+      const { costs, overBudget } = focusedBudget(plan, matrix, records.slice(0, count));
+      assert.equal(overBudget, over);
+      assert.equal(costs.projectedTotalUsd, projected);
+      assert.equal(costs.apiEquivalentUsd, count * 4 / 10);
+      assert.deepEqual(costs.missingUsage, []);
+    }
+  }
+});
+
+test('runtime costs retain lane-specific cache prices, long writes and missing usage', () => {
+  const matrix = focusedMatrix(beta7.plan, beta7.cases);
+  const plan = { ...beta7.plan, managementBudgetUsd: 55.0464804 };
+  const records = [
+    { provider: 'codex', providerCalled: true, usage: { input_tokens: 100000, cached_input_tokens: 20000,
+      cache_write_input_tokens: 30000, output_tokens: 30000 } },
+    { provider: 'claude', providerCalled: true, usage: { input_tokens: 10000, cache_read_input_tokens: 500000,
+      cache_creation_input_tokens: 50000, cache_creation: { ephemeral_1h_input_tokens: 20000 }, output_tokens: 10000 } },
+  ];
+  const { costs, overBudget } = focusedBudget(plan, matrix, records);
+  assert.equal(costs.apiEquivalentUsd, 1.129);
+  assert.equal(costs.remainingProjectionUsd, 53.25);
+  assert.equal(costs.projectedTotalUsd, plan.managementBudgetUsd);
+  assert.equal(overBudget, false);
+  records[0] = { ...records[0], id: 'missing', usage: null };
+  assert.deepEqual(focusedBudget(plan, matrix, records).costs.missingUsage, ['missing']);
 });
