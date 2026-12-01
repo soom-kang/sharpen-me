@@ -149,21 +149,21 @@ The summary validates source and observation hashes, identities, required checks
 
 The package is private to npm. Use [GitHub Releases](https://github.com/soom-kang/sharpen-me/releases) for published notes. Publication does not change an unmet evaluation gate.
 
-The current release is [v0.9.0-beta.9](https://github.com/soom-kang/sharpen-me/releases/tag/v0.9.0-beta.9), a GitHub Pre-release containing the [skill and evaluator revisions](evaluation.md#beta9-skill-and-evaluator-revisions-2026-10-31). All eight `SKILL.md` files differ from beta.7 and beta.8. The package and lockfile both declare `0.9.0-beta.9`. Use the GitHub tag and the installation record's `ref` to identify the selected Skill source; the release notes identify the verified commit and checks.
+The first stable release is [v1.0.0](https://github.com/soom-kang/sharpen-me/releases/tag/v1.0.0). The version-free source `soom-kang/sharpen-me` resolves to the default branch, `main`. Keep the installable `skills/` on that branch aligned with stable releases. Stage future beta skill changes on a separate branch and publish them under explicit prerelease tags. The skills CLI resolves the Git source independently of GitHub's Latest release label.
 
 For a documentation/version-only release with unchanged skill files, use `node scripts/verify.mjs` and `git diff --check` locally, check that package and lockfile versions agree, and compare all shipping skill files with the preceding release. Existing Verify CI still runs the regression, installation, and Docker checks on the exact release commit. Do not repeat those suites locally or run a new paid model evaluation solely for the version bump. Skill or evaluation-runner changes require the checks relevant to their behavior.
 
 1. Agree on the version, diff, checks, and release notes. Compare the shipping skill bytes with the evaluated snapshot and disclose the [evaluation limits](evaluation.md).
 2. Obtain approval for commit, main push, tag, and publication. Verify CI must pass on the exact release commit.
-3. Push the agreed annotated tag. Run the existing isolated installation suite against its GitHub tree URL, for example `npm run test:install -- --source https://github.com/soom-kang/sharpen-me/tree/v0.9.0-beta.9`. It verifies disposable project installations and representative global paths without changing the operator's installed skills.
-4. Publish only after the tag install passes. For a Pre-release, use `--verify-tag --prerelease --latest=false`.
+3. Push the agreed annotated tag. Run the isolated installation suite against its GitHub tree URL, for example `npm run test:install -- --source https://github.com/soom-kang/sharpen-me/tree/v1.0.0`. For a stable release, also install from the version-free source in a disposable home and compare the eight installed skills with the tag.
+4. Publish after the installation checks pass. Use `--verify-tag --latest` for the current stable release and `--verify-tag --prerelease --latest=false` for a beta.
 5. If the tag exists or installation fails, inspect the state and hold publication. Do not overwrite a tag to recover.
 
 Use [Usage](usage.md#4-update-or-remove) for global installation updates and removal.
 
 ## Tag installation records
 
-Use the release's GitHub tree URL for installation and updates, as shown in [Usage](usage.md#install-with-npx). The tag selects the skill source; it does not pin the skills CLI version or update itself to a newer release.
+The [installation guide](usage.md#install-with-npx) covers the default branch and pinned tags. Version-free installs follow the default branch. A GitHub tree URL with a release tag pins that source until the user reinstalls from another source.
 
 For global GitHub installations, skills 1.5.25 writes the supplied tag to each skill's `ref` in `~/.agents/.skill-lock.json`. If `XDG_STATE_HOME` is set, the lock file is at `$XDG_STATE_HOME/skills/.skill-lock.json` instead. Other CLI versions may differ. Run this read-only command to inspect only the eight sharpen-me records:
 
@@ -182,9 +182,13 @@ const lockPath = process.env.XDG_STATE_HOME
   : join(homedir(), '.agents', '.skill-lock.json');
 const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
 for (const name of names) {
-  console.log(`${name}\t${lock.skills?.[name]?.ref ?? '(no recorded ref)'}`);
+  const entry = lock.skills?.[name];
+  const source = entry?.source === 'soom-kang/sharpen-me'
+    ? entry.ref ?? '(default branch)'
+    : '(missing or different source)';
+  console.log(`${name}\t${source}`);
 }
 NODE
 ```
 
-After a beta.9 tag installation, each record should show `v0.9.0-beta.9`. A missing record, absent `ref`, or unreadable lock file leaves the installed version unconfirmed; do not infer it from a successful exit code or the global skill list. The record identifies the requested source, not whether local files were edited afterward. When byte identity matters, compare all three files in each installation unit (`SKILL.md`, `agents/openai.yaml`, and `LICENSE`) with the selected tag.
+With skills 1.5.25, a version-free install records the repository source and omits `ref`. A pinned v1.0.0 install records `v1.0.0`. These records identify the update source. To verify the installed release bytes, compare `SKILL.md`, `agents/openai.yaml`, and `LICENSE` in each installation unit with the release tag.

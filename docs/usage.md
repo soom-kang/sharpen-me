@@ -4,7 +4,7 @@
 
 Choose a skill for the task and invoke it. The skills are independent choices, not a required sequence.
 
-This guide describes beta.9's skill boundaries, stopping rules, completion checks, and `Next:` handoff lines. These revisions have no completed model evaluation; beta.7's separate 32-call evaluation covered earlier instructions. See [revision scope and limits](evaluation.md#beta9-skill-and-evaluator-revisions-2026-10-31).
+In v1.0.0 you can ask either review skill to recheck specific findings against an updated artifact. Supply the original findings and the revised file or diff. Each finding receives a status and supporting evidence. [Evaluation history and limits](evaluation.md)
 
 ## 1. Install and check
 
@@ -12,10 +12,10 @@ Have Node.js 24.20.0 or later, npm/npx, Git, and the Codex or Claude Code app yo
 
 ### Install with npx
 
-Install the [v0.9.0-beta.9 Pre-release](https://github.com/soom-kang/sharpen-me/releases/tag/v0.9.0-beta.9) from its tag:
+Omit the version to install the skills from the default branch (`main`).
 
 ```bash
-npx skills add https://github.com/soom-kang/sharpen-me/tree/v0.9.0-beta.9 \
+npx skills add soom-kang/sharpen-me \
   --global --skill '*' --agent codex claude-code
 npx skills list --global --agent codex claude-code
 ```
@@ -23,11 +23,11 @@ npx skills list --global --agent codex claude-code
 Confirm installation when prompted. You can decline the optional find-skills installation. Check that the list contains all eight sharpen-me skills. To install only one skill, run:
 
 ```bash
-npx skills add https://github.com/soom-kang/sharpen-me/tree/v0.9.0-beta.9 \
+npx skills add soom-kang/sharpen-me \
   --global --skill sharpen-review --agent codex claude-code
 ```
 
-Save local skill edits before reinstalling. Rerunning this tag URL installs the same release; choose a newer tag to receive a newer release. To use the current default branch instead, replace the tag URL with `soom-kang/sharpen-me`; that source can advance after a release. These user commands do not pin the skills CLI version.
+To pin this exact release, replace `soom-kang/sharpen-me` with `https://github.com/soom-kang/sharpen-me/tree/v1.0.0`. A pinned installation keeps following that tag. The commands use the skills CLI version resolved by npx.
 
 The global list checks registered names, not the installed tag. See [Tag installation records](maintenance.md#tag-installation-records) to read the eight skills' recorded `ref` values without changing the installation.
 
@@ -108,18 +108,18 @@ Selecting a skill grants no extra permission. You control model settings and edi
 
 Save any local skill edits before refreshing or reinstalling.
 
-### Update a tagged installation
+### Update the skills or switch from a beta tag
 
-Reinstall the named skill from the selected tag to refresh it for Codex and Claude Code. This example installs beta.9; replace the tag with the release you want when updating to a newer version:
+If you installed a beta tag, run the following command once to switch all eight global skills to `main`. The skills CLI remembers the source used at installation. A regular update keeps an existing tag pin.
 
 ```bash
-npx skills add https://github.com/soom-kang/sharpen-me/tree/v0.9.0-beta.9 \
-  --global --skill sharpen-review --agent codex claude-code
+npx skills add soom-kang/sharpen-me \
+  --global --skill '*' --agent codex claude-code
 ```
 
 Treat a failed source check as an unknown update state, even if the command exits successfully or later says all skills are up to date. This occurs in the pinned development CLI, skills 1.5.25, when both the remote check and its Git fallback fail. The explicit reinstall above reports a clone failure instead; restore access and retry it after preserving local edits. Other CLI versions may behave differently. See the [upstream error path](https://github.com/vercel-labs/skills/blob/7ffbeb96f012a63c0583a2e71e24385dc497566d/src/update.ts#L647-L683).
 
-To refresh all eight, rerun the first installation command with the selected tag. Check the [installation records](maintenance.md#tag-installation-records) afterward. Avoid a bulk update command when only these eight skills should change.
+For later updates, rerun the command above for all eight or run `npx skills update --global sharpen-review` for that skill alone. If you installed a subset, replace `'*'` with the installed names when switching sources. [Installation records](maintenance.md#tag-installation-records)
 
 ### Remove registered skills
 

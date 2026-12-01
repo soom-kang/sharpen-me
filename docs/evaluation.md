@@ -1,6 +1,6 @@
 # Evaluation results and limits
 
-**Beta.9's revised skills have no completed model evaluation. Beta.7's bounded evaluation recorded 21 PASS and 11 UNCLEAR for earlier instructions; the full evaluation gate remains unmet.** The historical beta.2 focused pass concerns different sources. Installation and local checks do not measure model behavior.
+**The v1.0.0 skills have no completed model evaluation.** Beta.7's bounded evaluation recorded 21 PASS and 11 UNCLEAR for earlier instructions. The full evaluation gate remains unmet.
 
 ## Beta.7 focused evaluation (2026-10-26)
 
@@ -51,6 +51,8 @@ Local wording-pass validation recorded on 2026-10-26:
 The default Playwright browser cache was unavailable, and a sandboxed Chrome launch failed. Rendering then completed with the installed Chrome in a temporary profile through approved execution, without downloading a browser or using the user's profile.
 
 ## Published release evidence
+
+Compared with beta.9, v1.0.0 changes the instructions for `sharpen-review` and `sharpen-cold-review` to support targeted rechecks. The other six installation units are unchanged. The focused runner now checks the projected budget before a pilot and records skill access evidence in its summary. The [v1.0.0 release notes](https://github.com/soom-kang/sharpen-me/releases/tag/v1.0.0) report the packaging and installation checks.
 
 Beta.9 ships the [skill and evaluator revisions](#beta9-skill-and-evaluator-revisions-2026-10-31). All eight `SKILL.md` files differ from beta.8; `agents/openai.yaml` and `LICENSE` files are unchanged. The halted pilot provides no graded result, so publishing beta.9 establishes no model behavior or evaluation gate. The [beta.9 release notes](https://github.com/soom-kang/sharpen-me/releases/tag/v0.9.0-beta.9) identify the exact release commit and its CI and tag-installation checks.
 

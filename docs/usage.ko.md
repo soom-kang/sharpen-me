@@ -4,7 +4,7 @@
 
 설치한 스킬을 작업 목적에 맞게 하나 골라 호출하세요. 모든 스킬을 순서대로 실행할 필요는 없습니다.
 
-이 문서는 beta.9 스킬의 호출 경계, 종료 조건, 완료 점검과 `Next:` 한 줄 형식을 설명합니다. 이 개정은 아직 모델 평가를 마치지 못했으며, beta.7의 별도 32회 평가는 이전 지침을 대상으로 했습니다. [평가 계획과 중단 경위](evaluation-plan-next.ko.md)를 참고하세요.
+v1.0.0에서는 두 리뷰 스킬에 특정 지적 사항의 재검토를 요청할 수 있습니다. 원래 지적 사항과 수정된 파일 또는 diff를 함께 주면 각 항목의 상태와 판단 근거를 받습니다. [평가 기록과 한계](evaluation.md)
 
 ## 1. 설치하고 확인하기
 
@@ -12,10 +12,10 @@ Node.js 24.20.0 이상, npm/npx, Git과 사용할 Codex 또는 Claude Code를 �
 
 ### npx로 설치하기
 
-[v0.9.0-beta.9 Pre-release](https://github.com/soom-kang/sharpen-me/releases/tag/v0.9.0-beta.9)의 tag로 설치하세요.
+버전을 생략하면 기본 브랜치(`main`)의 스킬을 설치합니다.
 
 ```bash
-npx skills add https://github.com/soom-kang/sharpen-me/tree/v0.9.0-beta.9 \
+npx skills add soom-kang/sharpen-me \
   --global --skill '*' --agent codex claude-code
 npx skills list --global --agent codex claude-code
 ```
@@ -23,11 +23,11 @@ npx skills list --global --agent codex claude-code
 설치 확인 질문에 응답하세요. 선택 사항인 `find-skills` 설치는 거절해도 됩니다. 목록에 sharpen-me 스킬 8개가 표시되면 설치를 확인한 것입니다. 한 스킬만 설치하려면 다음을 실행하세요.
 
 ```bash
-npx skills add https://github.com/soom-kang/sharpen-me/tree/v0.9.0-beta.9 \
+npx skills add soom-kang/sharpen-me \
   --global --skill sharpen-review --agent codex claude-code
 ```
 
-재설치 전에 로컬 스킬 수정본을 보관하세요. 같은 tag URL을 다시 사용하면 같은 릴리스를 설치하며, 새 릴리스를 받으려면 새 tag를 선택해야 합니다. 현재 기본 브랜치를 설치하려면 tag URL 대신 `soom-kang/sharpen-me`를 사용하세요. 기본 브랜치는 릴리스 이후에도 변경될 수 있습니다. 사용자용 명령은 skills CLI 버전을 고정하지 않습니다.
+1.0.0에 고정하려면 `soom-kang/sharpen-me` 대신 `https://github.com/soom-kang/sharpen-me/tree/v1.0.0`을 사용하세요. 이렇게 설치하면 이후에도 그 태그를 따릅니다. 위 명령에서는 npx가 skills CLI 버전을 선택합니다.
 
 전역 목록은 등록된 이름을 확인하는 용도이며 설치한 tag를 보여주지는 않습니다. 설치본을 변경하지 않고 8개 스킬의 `ref` 기록을 읽는 방법은 [tag 설치 기록](maintenance.md#tag-installation-records) (영문)을 참고하세요.
 
@@ -112,18 +112,18 @@ $sharpen-dedupe src/import-a.ts와 src/import-b.ts를 비교해줘. 수정하지
 
 갱신·재설치 전에 설치된 스킬에 직접 수정한 내용을 따로 보관하세요.
 
-### tag 설치본 갱신하기
+### 업데이트하거나 베타 태그에서 전환하기
 
-선택한 tag에서 지정한 스킬을 다시 설치해 Codex와 Claude Code의 전역 설치본을 갱신하세요. 아래 예시는 beta.9를 설치합니다. 새 버전으로 업데이트하려면 원하는 릴리스의 tag로 바꾸세요.
+기존 베타 태그로 설치한 경우 아래 명령을 한 번 실행하면 전역 스킬 8개가 `main`을 따릅니다. skills CLI는 설치할 때 선택한 소스를 기억하므로 기존 설치본에서 일반 업데이트만 실행하면 베타 태그가 유지됩니다.
 
 ```bash
-npx skills add https://github.com/soom-kang/sharpen-me/tree/v0.9.0-beta.9 \
-  --global --skill sharpen-review --agent codex claude-code
+npx skills add soom-kang/sharpen-me \
+  --global --skill '*' --agent codex claude-code
 ```
 
 원격 확인에 실패하면 종료 코드가 성공이거나 뒤에 모두 최신이라는 메시지가 나오더라도 갱신 여부는 미확인입니다. 개발 의존성으로 고정한 skills 1.5.25에서는 원격 확인과 대체 Git 조회가 모두 실패할 때 이 현상이 발생합니다. 위의 명시적 재설치 명령은 이 경우 clone 실패를 보고합니다. 접근 문제를 해결하고 로컬 수정본을 보관한 뒤 다시 실행하세요. 다른 CLI 버전의 동작은 다를 수 있습니다. [상위 CLI의 오류 경로](https://github.com/vercel-labs/skills/blob/7ffbeb96f012a63c0583a2e71e24385dc497566d/src/update.ts#L647-L683)를 참고하세요.
 
-전체 8개를 갱신하려면 선택한 tag로 첫 번째 설치 명령을 다시 실행하고 [설치 기록](maintenance.md#tag-installation-records) (영문)을 확인하세요. 이 8개만 변경하려면 다른 스킬도 갱신하는 일괄 업데이트 명령은 사용하지 마세요.
+이후 8개 모두를 갱신하려면 위 명령을 다시 실행하세요. 한 스킬만 갱신하려면 `npx skills update --global sharpen-review`처럼 이름을 지정하세요. 일부 스킬만 설치했다면 전환할 때도 `'*'` 대신 설치된 이름만 지정하세요. [설치 기록 확인 방법](maintenance.md#tag-installation-records)
 
 ### 등록된 스킬 제거하기
 
