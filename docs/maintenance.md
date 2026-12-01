@@ -114,6 +114,10 @@ node scripts/evaluate-focused.mjs --summarize
 
 The summary preserves structural failures and uncertainties even when the response is semantically correct. `focusedPassed` requires all 32 observations to pass; `releaseReady` is always false for this bounded run. See the [focused report (Korean)](evaluation-beta7-2026-10-26.ko.md) for results, diagnostic exclusions, and evidence limits. Changes to `scripts/` or `evals/` invalidate in-place continuation and summary checks; retain the frozen copies with the archive.
 
+Each `summary.json` row produced by the current focused runner lists `expectedSkills` and the sanitized `skillAccessEvidence`. Each trace reports the Skill, tool, content or discovery kind, completion (`success`, `failed`, or `missing`), and whether the full source was observed. A successful native `Skill` acknowledgment can have `fullSourceObserved: false`. An empty trace array means the observer recorded no Skill access entries. A `null` trace array means no call was made or the record lacks this evidence, as indicated by `called`.
+
+`fullExpectedSourceObserved` is `true` when the traces show complete content for every expected Skill. It is `false` when traces are available but do not show all expected content. It is `null` for unavailable evidence or an empty expectation, including negative and control rows. These are observations of the recorded traces. The `structural`, `semantic`, and `status` fields retain the verdicts, including failures for unexpected access.
+
 ## Blind review and summary
 
 1. Read `blind-review.json` before version-labeled records. Opaque IDs hide provider, version, and repetition labels; response content may still reveal them. Review the expected facts, response, changed files, and execution evidence.

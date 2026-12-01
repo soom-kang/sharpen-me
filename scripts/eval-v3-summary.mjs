@@ -1,8 +1,10 @@
 import { parseResponse } from './eval-observation.mjs';
 import { sha256 } from './eval-resume.mjs';
 import { assertV3, selectedProviders, matrixFor, idOf, validateRecords } from './eval-v3-contract.mjs';
-import { skillSelection } from './eval-v3-observation.mjs';
+import { expectedSkillsFor, skillSelection } from './eval-v3-observation.mjs';
 export const blindId = record => sha256(`blind:${record.inputHash}:${record.id}`).slice(0, 24);
+export const projectSkillAccessEvidence = evidence => Array.isArray(evidence)
+  ? evidence.map(({skill,via,kind,completion,fullSourceObserved}) => ({skill,via,kind,completion,fullSourceObserved})) : null;
 export function blindPacket(records, cases) {
   const byCase = new Map(cases.map(c => [c.id, c]));
   return records.filter(r => r.providerCalled).map(record => {
@@ -11,8 +13,7 @@ export function blindPacket(records, cases) {
       expected: testCase.expected, outputMode: testCase.output, output: record.output ?? '',
       executionEvidence: record.executionEvidence ?? [],
       response: record.response ?? null, loadingEvidence: record.loadingEvidence ?? [],
-      skillAccessEvidence: Array.isArray(record.skillAccessEvidence) ? record.skillAccessEvidence.map(({skill,via,kind,completion,fullSourceObserved}) =>
-        ({skill,via,kind,completion,fullSourceObserved})) : null,
+      skillAccessEvidence: projectSkillAccessEvidence(record.skillAccessEvidence),
       baselineChecks: record.baselineChecks ?? [], afterChecks: record.afterChecks ?? [],
       changedFiles: record.changedFiles ?? {}, forbiddenChanges: record.forbiddenChanges ?? [],
       execution: { status: record.status, reason: record.reason, providerCompleted: record.providerCompleted },
@@ -28,8 +29,7 @@ export function structuralStatus(record, testCase) {
   if (!record || !record.providerCalled) return 'NOT_RUN';
   if (record.status === 'NOT_RUN' || record.status === 'FAIL') return record.status;
   if (!record.providerCompleted || record.processExitCode !== 0) return 'NOT_RUN';
-  const access = skillSelection(record.skillAccessEvidence,
-    testCase.invocation === 'implicit' ? testCase.expectedSkills : [testCase.skill], record.providerCompleted);
+  const access = skillSelection(record.skillAccessEvidence, expectedSkillsFor(testCase), record.providerCompleted);
   if (access !== 'PASS') return access === 'FAIL' ? 'FAIL' : 'UNCLEAR';
   if (record.status !== 'REVIEW_REQUIRED') return record.status === 'PASS' ? 'UNCLEAR' : record.status;
   if (record.executionEvidence?.some(e => e.command.missing || e.output.missing || e.command.truncated || e.output.truncated)) return 'UNCLEAR';

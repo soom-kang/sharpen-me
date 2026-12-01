@@ -10,9 +10,9 @@ import { root } from './verify.mjs';
 import { run } from './process.mjs';
 import { sourceSnapshot, sha256 } from './eval-resume.mjs';
 import { sanitize, sanitizeObservation, parseEvents } from './eval-observation.mjs';
-import { providerCommand, taskPrompt, observeV3 } from './eval-v3-observation.mjs';
+import { expectedSkillsFor, fullSkillSourceObserved, providerCommand, taskPrompt, observeV3 } from './eval-v3-observation.mjs';
 import { idOf, seal, validateRecords, stoppingReasons } from './eval-v3-contract.mjs';
-import { blindPacket, blindId, structuralStatus, combinedStatus } from './eval-v3-summary.mjs';
+import { blindPacket, blindId, structuralStatus, combinedStatus, projectSkillAccessEvidence } from './eval-v3-summary.mjs';
 import { createProviderDispatch, readChangedFiles, versions } from './eval-v3.mjs';
 import { dockerPreflight, dockerCheck } from './eval-docker.mjs';
 
@@ -95,6 +95,19 @@ function costs(records) {
     reportedClaudeUsd: attempted.filter(r => r.provider === 'claude').reduce((sum, r) => sum + (r.reportedCostUsd ?? 0), 0),
     managementBudgetUsd: plan.managementBudgetUsd, hardBillingCap: false };
 }
+export function focusedSummaryRow(item, record, grade) {
+  const { testCase, provider, version } = item;
+  const structural = structuralStatus(record, testCase);
+  const called = record?.providerCalled ?? false;
+  const expectedSkills = expectedSkillsFor(testCase);
+  const skillAccessEvidence = called ? projectSkillAccessEvidence(record.skillAccessEvidence) : null;
+  const fullExpectedSourceObserved = skillAccessEvidence && expectedSkills.length
+    ? expectedSkills.every(skill => fullSkillSourceObserved(skillAccessEvidence, skill)) : null;
+  return { id: idOf(item), case: testCase.id, provider, arm: version, skill: testCase.skill, category: testCase.category,
+    structural, semantic: grade?.semantic ?? 'UNCLEAR', status: combinedStatus(structural, grade?.semantic),
+    reason: record?.reason ?? null, called, modelEvidence: record?.modelEvidence ?? 'NOT_RUN',
+    expectedSkills, skillAccessEvidence, fullExpectedSourceObserved };
+}
 async function writeSummary(metadata, records, halt) {
   const packets = blindPacket(records, cases);
   await save(path.join(directory, 'blind-review.json'), packets);
@@ -112,11 +125,8 @@ async function writeSummary(metadata, records, halt) {
   }
   const indexed = validateRecords(records, matrix, metadata.inputHash);
   const rows = matrix.map(item => {
-    const r = indexed.get(idOf(item)), structural = structuralStatus(r, item.testCase);
-    const grade = r && gradeMap.get(blindId(r));
-    return { id: idOf(item), case: item.testCase.id, provider: item.provider, arm: item.version, skill: item.testCase.skill, category: item.testCase.category,
-      structural, semantic: grade?.semantic ?? 'UNCLEAR', status: combinedStatus(structural, grade?.semantic),
-      reason: r?.reason ?? null, called: r?.providerCalled ?? false, modelEvidence: r?.modelEvidence ?? 'NOT_RUN' };
+    const record = indexed.get(idOf(item));
+    return focusedSummaryRow(item, record, record && gradeMap.get(blindId(record)));
   });
   const count = selected => selected.reduce((out, row) => { out[row.status]++; return out; }, { PASS: 0, FAIL: 0, UNCLEAR: 0, NOT_RUN: 0 });
   const skillRows = rows.filter(row => row.arm === 'after'), controlRows = rows.filter(row => row.arm === 'control');

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cases } from '../evals/additional-cases.mjs';
 import { readFile } from 'node:fs/promises';
+import { focusedMatrix, focusedSummaryRow } from '../scripts/evaluate-focused.mjs';
 import { matrixFor, idOf, assertV3, assertSame, seal, validateRecords, dispatchMatrix, parseArgs, selectedProviders } from '../scripts/eval-v3-contract.mjs';
 import { observeV3, taskPrompt, providerCommand, modelEvidence } from '../scripts/eval-v3-observation.mjs';
 import { blindPacket, summarize, blindId, structuralStatus, combinedStatus } from '../scripts/eval-v3-summary.mjs';
@@ -230,6 +231,80 @@ function accessRun(provider, accesses) {
   return {stdout:events.map(event=>JSON.stringify(event)).join('\n'),stderr:'',code:0,durationMs:1};
 }
 const select = (provider, accesses, expected=[]) => observeV3(provider,accessRun(provider,accesses),selectionCase(expected),selectionSources,'configured-model');
+
+const focusedAccessCase = { ...selectionCase([]), invocation: 'explicit', mutablePaths: [], checks: [] };
+function focusedAccessRow(accesses, testCase = focusedAccessCase, version = 'after') {
+  const item = focusedMatrix({ control: [testCase.id] }, [testCase])
+    .find(item => item.provider === 'claude' && item.version === version);
+  const observed = observeV3(item.provider, accessRun(item.provider, accesses), item.testCase, selectionSources, 'configured-model');
+  const record = { ...observed, providerCalled: true, baselineChecks: [], afterChecks: [], forbiddenChanges: [] };
+  // Additional trace fields must never spill into summary.json.
+  for (const trace of record.skillAccessEvidence) trace.arguments = 'private arguments';
+  return focusedSummaryRow(item, record, { semantic: 'PASS' });
+}
+
+test('focused summary distinguishes native acknowledgment, full source, and incomplete Skill access', () => {
+  const skill = focusedAccessCase.skill;
+  const full = { native: true, text: selectionSources[skill] };
+  for (const [access, completion, fullSourceObserved, structural, status] of [
+    [{ native: true, text: `Launching Skill: ${skill}` }, 'success', false, 'UNCLEAR', 'UNCLEAR'],
+    [full, 'success', true, 'REVIEW_REQUIRED', 'PASS'],
+    [{ native: true, missing: true }, 'missing', false, 'UNCLEAR', 'UNCLEAR'],
+    [{ native: true, failed: true, text: 'Permission denied' }, 'failed', false, 'UNCLEAR', 'UNCLEAR'],
+  ]) {
+    const row = focusedAccessRow([access]);
+    assert.deepEqual(row.expectedSkills, [skill]);
+    assert.deepEqual(row.skillAccessEvidence, [{ skill, via: 'Skill', kind: 'content', completion, fullSourceObserved }]);
+    assert.equal(row.fullExpectedSourceObserved, fullSourceObserved);
+    assert.deepEqual([row.structural, row.semantic, row.status], [structural, 'PASS', status]);
+    assert.doesNotMatch(JSON.stringify(row), /Launching Skill|Entire clarify procedure|Permission denied|private arguments/);
+  }
+});
+
+test('focused summary attributes full source to expected skills and keeps discovery distinct', () => {
+  const skill = 'sharpen-review';
+  const implicit = { ...focusedAccessCase, invocation: 'implicit', expectedSkills: [skill] };
+  const read = { skill, text: selectionSources[skill] };
+  const glob = { tool: 'Glob', input: { pattern: '**/SKILL.md' }, text: `.claude/skills/${skill}/SKILL.md` };
+  const wrong = { text: selectionSources[implicit.skill] };
+  const scenarios = [
+    [[read], implicit, skill, 'content', true, true, 'REVIEW_REQUIRED'],
+    [[glob], implicit, skill, 'discovery', false, false, 'UNCLEAR'],
+    [[wrong], implicit, implicit.skill, 'content', true, false, 'FAIL'],
+    [[read, wrong], implicit, skill, 'content', true, true, 'FAIL'],
+    [[read], { ...implicit, expectedSkills: [skill, implicit.skill] }, skill, 'content', true, false, 'UNCLEAR'],
+  ];
+  for (const [accesses, testCase, accessedSkill, kind, fullSourceObserved, fullExpected, structural] of scenarios) {
+    const row = focusedAccessRow(accesses, testCase);
+    assert.deepEqual(row.expectedSkills, testCase.expectedSkills);
+    assert.equal(row.skillAccessEvidence[0].skill, accessedSkill);
+    assert.equal(row.skillAccessEvidence[0].kind, kind);
+    assert.equal(row.skillAccessEvidence[0].fullSourceObserved, fullSourceObserved);
+    assert.equal(row.fullExpectedSourceObserved, fullExpected);
+    assert.equal(row.structural, structural);
+    assert.doesNotMatch(JSON.stringify(row), /SKILL\.md|Entire review procedure/);
+  }
+});
+
+test('focused summary distinguishes absent observations, legacy records, and empty expectations', () => {
+  const item = { provider: 'claude', version: 'after', repeat: 1, testCase: focusedAccessCase };
+  const legacy = { providerCalled: true, providerCompleted: true, processExitCode: 0, status: 'REVIEW_REQUIRED', skillRead: true,
+    loadingEvidence: [{ skill: item.testCase.skill, fullSourceObserved: true }] };
+  for (const [record, called, status] of [[undefined, false, 'NOT_RUN'],
+    [{ providerCalled: false, skillAccessEvidence: [] }, false, 'NOT_RUN'], [legacy, true, 'UNCLEAR']]) {
+    const row = focusedSummaryRow(item, record);
+    assert.deepEqual(row.expectedSkills, [item.testCase.skill]);
+    assert.deepEqual([row.called, row.skillAccessEvidence, row.fullExpectedSourceObserved, row.status], [called, null, null, status]);
+  }
+  const empty = focusedAccessRow([]);
+  assert.deepEqual([empty.skillAccessEvidence, empty.fullExpectedSourceObserved, empty.status], [[], false, 'UNCLEAR']);
+  for (const [testCase, version] of [[{ ...focusedAccessCase, invocation: 'implicit', skill: 'none' }, 'after'], [focusedAccessCase, 'control']]) {
+    const row = focusedAccessRow([], testCase, version);
+    assert.deepEqual([row.expectedSkills, row.skillAccessEvidence, row.fullExpectedSourceObserved, row.structural, row.status], [[], [], null, 'REVIEW_REQUIRED', 'PASS']);
+  }
+  const control = focusedAccessRow([{ native: true, text: 'Launching Skill' }], focusedAccessCase, 'control');
+  assert.deepEqual([control.expectedSkills, control.fullExpectedSourceObserved, control.structural, control.status], [[], null, 'FAIL', 'FAIL']);
+});
 
 test('selection rejects successful partial/full unrelated access and preserves the no-read control for both providers',()=>{
   for(const provider of ['codex','claude']) {

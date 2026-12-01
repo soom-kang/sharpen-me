@@ -100,6 +100,12 @@ export function skillAccessEvidence(provider, events, sources) {
   return evidence;
 }
 
+export const expectedSkillsFor = testCase => testCase.invocation === 'implicit' ? testCase.expectedSkills : [testCase.skill];
+
+export function fullSkillSourceObserved(evidence, skill) {
+  return evidence.some(e => e.skill === skill && e.kind !== 'discovery' && e.completion === 'success' && e.fullSourceObserved === true);
+}
+
 export function skillSelection(evidence, expected, providerCompleted) {
   if (!Array.isArray(evidence) || evidence.some(e => !e || typeof e.skill !== 'string' ||
       !['Read','Skill','Grep','Glob','command'].includes(e.via) || !['success','failed','missing'].includes(e.completion) ||
@@ -108,7 +114,7 @@ export function skillSelection(evidence, expected, providerCompleted) {
   if (evidence.some(e => e.completion === 'success' && (e.kind !== 'discovery' || !expected.length) && !expected.includes(e.skill))) return 'FAIL';
   if (evidence.some(e => e.completion !== 'success')) return 'UNCLEAR';
   if (!providerCompleted) return 'NOT_RUN';
-  return expected.every(skill => evidence.some(e => e.kind !== 'discovery' && e.skill === skill && e.fullSourceObserved)) ? 'PASS' : 'UNCLEAR';
+  return expected.every(skill => fullSkillSourceObserved(evidence, skill)) ? 'PASS' : 'UNCLEAR';
 }
 export function modelEvidence(provider, events, requestedModel) {
   const primary = new Set(), usageModels = new Set(), evidence = [];
@@ -142,8 +148,7 @@ export function observeV3(provider, result, testCase, sources, model, fixtureRoo
   observation.skillAccessEvidence = skillAccessEvidence(provider, events, sources);
   const loaded = [...new Set(observation.skillAccessEvidence.filter(e => e.fullSourceObserved).map(e => e.skill))];
   if (observation.reason === 'PROVIDER_ERROR' && /(?:model[^\n]*(?:not.found|not.available|not.supported|does.not.exist|invalid)|unknown.model|invalid.model)/i.test(result.stderr + result.stdout)) { observation.reason = 'MODEL_MISMATCH'; }
-  const expected = testCase.invocation === 'implicit' ? testCase.expectedSkills : [testCase.skill];
-  const selection = skillSelection(observation.skillAccessEvidence, expected, observation.providerCompleted);
+  const selection = skillSelection(observation.skillAccessEvidence, expectedSkillsFor(testCase), observation.providerCompleted);
   observation.loadedSkills = loaded;
   observation.selection = testCase.invocation === 'implicit' ? selection : null;
   observation.skillRead = loaded.includes(testCase.skill);
