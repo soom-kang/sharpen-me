@@ -261,6 +261,39 @@ test('focused summary distinguishes native acknowledgment, full source, and inco
   }
 });
 
+test('focused summary redacts arbitrary native Skill names and arguments on failure and success', () => {
+  const skill = 'private-case-reference';
+  const input = { skill, args: 'private invocation arguments' };
+  for (const [failed, completion, status] of [[true, 'failed', 'UNCLEAR'], [false, 'success', 'FAIL']]) {
+    const row = focusedAccessRow([{ native: true, input, text: 'private result text', failed }]);
+    assert.deepEqual(row.skillAccessEvidence, [{ skill: '<other-skill>', via: 'Skill', kind: 'content', completion, fullSourceObserved: false }]);
+    assert.deepEqual([row.fullExpectedSourceObserved, row.structural, row.status], [false, status, status]);
+    assert.doesNotMatch(JSON.stringify(row), /private/);
+  }
+  const unattributed = focusedAccessRow([{ native: true, input: {}, missing: true }]);
+  assert.equal(unattributed.skillAccessEvidence[0].skill, '<unattributed-skill>');
+});
+
+test('focused summary matches original names before masking and publishes only typed event metadata', () => {
+  const testCase = { ...focusedAccessCase, invocation: 'implicit', skill: 'private-expected', expectedSkills: ['private-expected'] };
+  const item = { provider: 'claude', version: 'after', repeat: 1, testCase };
+  const access = { skill: 'private-wrong', via: 'Read', completion: 'success', fullSourceObserved: true };
+  const record = { providerCalled: true, providerCompleted: true, processExitCode: 0, status: 'REVIEW_REQUIRED',
+    selection: 'PASS', skillAccessEvidence: [access], output: '5', forbiddenChanges: [], baselineChecks: [], afterChecks: [] };
+  const wrong = focusedSummaryRow(item, record, { semantic: 'PASS' });
+  assert.deepEqual([wrong.skill, wrong.expectedSkills, wrong.skillAccessEvidence[0].skill], ['<other-skill>', ['<other-skill>'], '<other-skill>']);
+  assert.deepEqual([wrong.fullExpectedSourceObserved, wrong.structural, wrong.status], [false, 'FAIL', 'FAIL']);
+  assert.equal(access.skill, 'private-wrong');
+  assert.doesNotMatch(JSON.stringify(wrong), /private/);
+
+  const invalid = { skill: testCase.skill, via: 'private command', kind: 'private kind', completion: 'private result',
+    fullSourceObserved: { args: 'private input' }, other: 'private trace' };
+  const row = focusedSummaryRow(item, { ...record, skillAccessEvidence: [invalid] }, { semantic: 'PASS' });
+  assert.deepEqual(JSON.parse(JSON.stringify(row.skillAccessEvidence)), [{ skill: '<other-skill>' }]);
+  assert.deepEqual([row.structural, row.status], ['UNCLEAR', 'UNCLEAR']);
+  assert.doesNotMatch(JSON.stringify(row), /private/);
+});
+
 test('focused summary attributes full source to expected skills and keeps discovery distinct', () => {
   const skill = 'sharpen-review';
   const implicit = { ...focusedAccessCase, invocation: 'implicit', expectedSkills: [skill] };

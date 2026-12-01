@@ -13,7 +13,7 @@ import { sourceSnapshot, sha256 } from './eval-resume.mjs';
 import { sanitize, sanitizeObservation, parseEvents } from './eval-observation.mjs';
 import { expectedSkillsFor, fullSkillSourceObserved, providerCommand, taskPrompt, observeV3 } from './eval-v3-observation.mjs';
 import { idOf, seal, validateRecords, stoppingReasons } from './eval-v3-contract.mjs';
-import { blindPacket, blindId, structuralStatus, combinedStatus, projectSkillAccessEvidence } from './eval-v3-summary.mjs';
+import { blindPacket, blindId, structuralStatus, combinedStatus } from './eval-v3-summary.mjs';
 import { createProviderDispatch, readChangedFiles, versions } from './eval-v3.mjs';
 import { dockerPreflight, dockerCheck } from './eval-docker.mjs';
 
@@ -64,18 +64,32 @@ function validatePlan() {
     assert.doesNotMatch(taskPrompt('codex', testCase), /sharpen-(assess|dedupe|clarify|challenge|refine|review|brief|cold-review)|expectedSkills|mustNot|\.agents|\.claude/);
   }
 }
+const summarySkills = new Set([...catalog.map(({ name }) => name), '<unattributed-skill>']);
+const summarySkill = skill => summarySkills.has(skill) ? skill : '<other-skill>';
+function summaryAccess(event) {
+  const { skill, via, kind, completion, fullSourceObserved } = event ?? {};
+  return {
+    skill: summarySkill(skill),
+    via: ['command', 'Read', 'Skill', 'Grep', 'Glob'].includes(via) ? via : undefined,
+    kind: ['content', 'discovery'].includes(kind) ? kind : undefined,
+    completion: ['success', 'failed', 'missing'].includes(completion) ? completion : undefined,
+    fullSourceObserved: typeof fullSourceObserved === 'boolean' ? fullSourceObserved : undefined,
+  };
+}
 export function focusedSummaryRow(item, record, grade) {
   const { testCase, provider, version } = item;
   const structural = structuralStatus(record, testCase);
   const called = record?.providerCalled ?? false;
   const expectedSkills = expectedSkillsFor(testCase);
-  const skillAccessEvidence = called ? projectSkillAccessEvidence(record.skillAccessEvidence) : null;
-  const fullExpectedSourceObserved = skillAccessEvidence && expectedSkills.length
-    ? expectedSkills.every(skill => fullSkillSourceObserved(skillAccessEvidence, skill)) : null;
-  return { id: idOf(item), case: testCase.id, provider, arm: version, skill: testCase.skill, category: testCase.category,
+  const evidence = called && Array.isArray(record.skillAccessEvidence) ? record.skillAccessEvidence : null;
+  // Match original names before redacting: different unrelated skills share one public label.
+  const fullExpectedSourceObserved = evidence && expectedSkills.length
+    ? expectedSkills.every(skill => fullSkillSourceObserved(evidence.filter(Boolean), skill)) : null;
+  const skill = testCase.skill === 'none' ? 'none' : summarySkill(testCase.skill);
+  return { id: idOf(item), case: testCase.id, provider, arm: version, skill, category: testCase.category,
     structural, semantic: grade?.semantic ?? 'UNCLEAR', status: combinedStatus(structural, grade?.semantic),
     reason: record?.reason ?? null, called, modelEvidence: record?.modelEvidence ?? 'NOT_RUN',
-    expectedSkills, skillAccessEvidence, fullExpectedSourceObserved };
+    expectedSkills: expectedSkills.map(summarySkill), skillAccessEvidence: evidence?.map(summaryAccess) ?? null, fullExpectedSourceObserved };
 }
 async function writeSummary(metadata, records, halt) {
   const packets = blindPacket(records, cases);
