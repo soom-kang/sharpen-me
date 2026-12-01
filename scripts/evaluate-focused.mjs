@@ -139,11 +139,23 @@ export async function main(args = process.argv.slice(2)) {
   const mode = args[0]; assert(['--dry-run', '--pilot', '--continue', '--summarize'].includes(mode), usage);
   await configure(planFile);
   validatePlan();
-  if (mode === '--dry-run') {
-    console.log(JSON.stringify({ plan, calls: matrix.map(item => ({ id: idOf(item), provider: item.provider, arm: item.version, case: item.testCase.id })),
-      plannedCalls: matrix.length, priorDiagnosticCalls: plan.priorDiagnostic.attemptedCalls,
-      maximumCumulativeCalls: plan.priorDiagnostic.attemptedCalls + matrix.length, paidCalls: 0 }, null, 2));
-    return;
+  if (mode === '--dry-run' || mode === '--pilot') {
+    const initialCosts = costs([]);
+    // Remove floating-point noise so a decimal budget can match the projection.
+    const projectedTotalUsd = Number(initialCosts.projectedTotalUsd.toPrecision(15));
+    const { managementBudgetUsd } = initialCosts;
+    const pilotEligible = projectedTotalUsd <= managementBudgetUsd;
+    const pilotBlockReason = pilotEligible ? null : 'MANAGEMENT_BUDGET';
+    if (mode === '--dry-run') {
+      console.log(JSON.stringify({ plan, calls: matrix.map(item => ({ id: idOf(item), provider: item.provider, arm: item.version, case: item.testCase.id })),
+        plannedCalls: matrix.length, priorDiagnosticCalls: plan.priorDiagnostic.attemptedCalls,
+        maximumCumulativeCalls: plan.priorDiagnostic.attemptedCalls + matrix.length, paidCalls: 0,
+        projectedTotalUsd, managementBudgetUsd, pilotEligible, pilotBlockReason }, null, 2));
+      return;
+    }
+    if (!pilotEligible) {
+      throw new Error(`${pilotBlockReason}: projected total USD ${projectedTotalUsd} exceeds management budget USD ${managementBudgetUsd}`);
+    }
   }
   assert.equal(process.version, 'v24.20.0');
   assert.equal(process.platform, 'darwin', 'This bounded isolation profile requires macOS');
